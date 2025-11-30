@@ -1,0 +1,355 @@
+#!/bin/bash
+
+# check whether a string means zero, like "0", "00", "000..."
+function is_zero_string(){
+    local input_string=$1
+
+    trimmed_string=`echo $input_string|tr -s '[:digit:]'`
+    if [ "$trimmed_string" == "0" ]; then
+	echo "1"
+    else
+        echo "0"
+    fi
+}
+
+#used by gls
+function list_local_branches() {
+    git branch|grep "" -n --color
+}
+
+# used by gbr/gdl/grr commands
+function valid_branch_name() {
+    local branch_name=$1
+
+    # branch name should not be an empty string
+    if [ "$branch_name" == "" ] || [ $(is_zero_string $branch_name) -eq 1 ]; then
+        echo Empty input \(current\) or 0 \(master\) is not permitted, please specify a valid branch ID or name ...
+        return 0
+    else
+	return 1
+    fi
+}
+
+#used by gbr/gdl/grr/gpl/gps/gsw commands
+function target_branch_name() {
+    local branch_name=$1
+
+    echo -e Target branch name is "\033[32m $branch_name \033[0m"
+}
+
+# only internal use
+function branch_name_from_id() {
+    local branch_id=$1
+    local branches_local=""
+    local preamable="+"
+
+    if [ 1 ]; then
+	# to avoid the "#*" is extended
+        branches_local="A"$(git branch)
+	# replace "* " to a preambble char
+	branches_local=${branches_local/\* /$preamable}
+	# store them to an array
+	branches_local=(${branches_local:1})
+	branch_amount=${#branches_local[@]}
+         
+        for((count=0; count<$branch_amount; count++))
+        do
+	    branch_name_line=${branches_local[$count]}
+            echo $brach_name_line
+            let count_id=$count+1
+            # ID number is matched, get the branch name string
+	    if [ "$count_id" == "$branch_id" ]; then
+		hc=${branch_name_line:0:1}
+		if [ "$hc" == $preamable ]; then
+		    echo ${branch_name_line:1}
+		else
+                    echo ${branch_name_line:0}
+		fi
+
+	        exit 1
+	    # get current branch name string
+            elif [ "" == "$branch_id" ]; then
+		hc=${branch_name_line:0:1}
+		if [ "$hc" == $preamable ]; then
+		    echo ${branch_name_line:1}
+
+       	            exit 1
+		fi
+	    fi
+        done
+    fi
+
+    # return the branch ID number or name string 
+    echo $branch_id
+    exit 0
+}
+
+# used by gdl/grr/gpl/gps/gsw commands
+function resolve_branch_name() {
+    local branch_name=$1
+    local branch_id=$1
+    local ret=0
+
+    # check whether the branch name is an ID number
+    # branch ID number should be numeric, 1, 2, 3, ...
+    [[ "$branch_id" =~ ^[1-9][0-9]*$ ]] && ret=1
+
+    # branch ID number could be empty, it means current branch
+    [[ "$branch_id" == "" ]] && ret=1
+
+    # branch ID number is 0, it means the master branch
+    [[ $(is_zero_string $branch_id) -eq 1 ]] && branch_name="master"
+
+    # get the branch name from the ID number or from current branch 
+    if [ $ret -eq 1 ]; then
+        branch_name=$(branch_name_from_id $branch_id)
+    fi
+
+    # return the branch name
+    echo $branch_name
+}
+
+# only internal use
+function target_branch_is_current() {
+    local branch_name=$1
+
+    curr_branch=$(resolve_branch_name "")
+
+    # target branch is the current one
+    if [ "$branch_name" == "$curr_branch" ]; then
+	return 1
+    else
+        return 0
+    fi
+}
+
+# used by gpl command
+function cross_branch_abort() {
+    local ret=0
+
+    target_branch_is_current $1
+    ret=$?
+
+    # target branch is the current one
+    if [ $ret -eq 1 ]; then
+        return 0
+    else
+        read -p "Target branch is {$branch_name}, while current branch is {$curr_branch}, go on (Y/n)?" is_yes
+        # target branch is not the current one,
+	# but user means to do it
+	if [ "$is_yes" == "Y" ]; then
+	    return 0
+	else
+	    # user chooses to abort it
+	    return 1
+	fi
+    fi
+}
+
+# used by gsw command
+function current_branch_abort() {
+    local ret=0
+
+    target_branch_is_current $1
+    ret=$?
+
+    # target branch is not the current one
+    if [ $ret -eq 0 ]; then
+	return 0
+    else
+        # target branch is the current one, abort it
+	echo -e "Already on \033[32m $branch_name \033[0m, try <git pull> to upate"
+	return 1
+    fi
+}
+
+function lib_switch_out() {
+	let switch_lib=$1
+
+	if [ $switch_lib -eq 1 ]; then
+		curr_branch=$(resolve_branch_name "")
+		# switch current linux64 lib files out
+		curr_branch_name=${curr_branch/\//_}
+		curr_branch_name=${curr_branch_name/\-/_}
+		curr_lib_name=linux64_$curr_branch_name
+		if [ -e "linux64" ]; then
+			let switch_out=1
+			if [ -e ../../$curr_lib_name ]; then
+				# ask whether need to replace
+				read -p "Target lib files {../../$curr_lib_name} exists, replace it anyway(Y/n)?" is_yes
+				# force to switch out
+				if [ "$is_yes" == "Y" ]; then
+					rm -fr ../../$curr_lib_name
+				else
+					let switch_out=0
+					echo "User abort to switch target lib files {../../$curr_lib_name}"
+				fi
+			fi
+			if [ $switch_out -eq 1 ]; then
+				mv linux64 ../../$curr_lib_name
+				echo "Target lib files {../../$curr_lib_name} is saved!"				
+			fi
+		else
+			echo "linux64 lib files do not exist."
+		fi
+	fi
+}
+
+function lib_switch_in() {
+	let switch_lib=$1
+
+	if [ $switch_lib -eq 1 ]; then
+		curr_branch=$2
+		# switch current linux64 lib files out
+		curr_branch_name=${curr_branch/\//_}
+		curr_branch_name=${curr_branch_name/\-/_}
+		curr_lib_name=linux64_$curr_branch_name
+		if [ -e ../../$curr_lib_name ]; then
+			let switch_out=1
+			if [ -e "linux64" ]; then
+				# ask whether need to replace
+				read -p "linux64 lib files exists, replace it anyway(Y/n)?" is_yes
+				# force to switch out
+				if [ "$is_yes" == "Y" ]; then
+					rm -fr linux64
+				else
+					let switch_out=0
+					echo "User abort to switch target lib files {../../$curr_lib_name}"
+				fi
+			fi
+			if [ $switch_out -eq 1 ]; then
+				mv ../../$curr_lib_name linux64
+				echo "Target lib files {../../$curr_lib_name} is restored!"				
+			fi
+		else
+			echo "Target lib files {../../$curr_lib_name} do not exist."
+		fi
+	fi
+}
+
+function lib_remove() {
+	let remove_lib=$1
+
+	if [ $remove_lib -eq 1 ]; then
+		curr_branch=$2
+		# switch current linux64 lib files out
+		curr_branch_name=${curr_branch/\//_}
+		curr_branch_name=${curr_branch_name/\-/_}
+		curr_lib_name=linux64_$curr_branch_name
+		if [ -e ../../$curr_lib_name ]; then
+			rm -fr ../../$curr_lib_name
+			echo "Target lib files {../../$curr_lib_name} is removed!"
+		else
+			echo "Target lib files {../../$curr_lib_name} do not exist."
+		fi
+	fi
+}
+
+function g10_lib_parser(){
+    g10_lib_version
+    for param in $@
+    do
+        if [ "$param" == "--help" ]; then
+	    g10_lib_help
+	fi
+        if [ "$param" == "--test" ]; then
+	    g10_lib_test $@
+	fi
+    done
+}
+
+function g10_lib_help() {
+    echo "# All the supported commands:"
+    echo "#     g10_lib gbr gdf gdl grr gls gpa gpl gps gsw"
+    echo "#"
+    echo "#     g10_lib, show the lib information and helps"
+    echo "#"
+    echo "#     gbr,     usage: create a new local branch"
+    echo "#               e.g.:   gbr branch_name"
+    echo "#"
+    echo "#     gdf,     usage: show the difference in the stage"
+    echo "#               e.g.:   gdf repo_path"
+    echo "#"
+    echo "#     gdl,     usage: delete a local branch"
+    echo "#               e.g.:   gdl LOCAL_ID or branch_name"
+    echo "#"
+    echo "#     grr,     usage: remove a remote branch"
+    echo "#               e.g.:   grr LOCAL_ID or branch_name"
+    echo "#"
+    echo "#     gls,     usage: list all the local branchs as,"
+    echo "#                       LOCAL_ID: branch_name"
+    echo "#               e.g.:   gls"
+    echo "#"
+    echo "#     gpa,     usage: apply some patch in git style"
+    echo "#               e.g.:   gpa patch_file_name_in_full_path"
+    echo "#               note: * not fully tested"
+    echo "#"
+    echo "#     gpl,     usage: git pull from some remote branch"
+    echo "#               e.g.:   gpl LOCAL_ID or branch_name"
+    echo "#"
+    echo "#     gps,     usage: git push to some remote branch"
+    echo "#               e.g.:   gps LOCAL_ID or branch_name"
+    echo "#"
+    echo "#     gsw,     usage: switch to another local branch"
+    echo "#               e.g.:   gsw LOCAL_ID or branch_name"
+    echo "#"
+}
+
+function g10_lib_test() {
+    if [ $(is_zero_string $2) -eq 1 ]; then
+	echo it is a zero string 
+    else
+        echo is zero string not work
+    fi
+}
+
+# version history
+#
+# Date: 2020-03-06
+# Vers: 2.0.0.1
+# Feat: 1. code refractor
+#       2. ready for release
+#
+# Date: 2020-03-13
+# Vers: 2.0.0.2
+# Feat: 1. gdf improve: $1 -> $@
+#       2. g10_lib improve: run independently
+#
+# Date: 2020-03-16
+# Vers: 2.0.0.3
+# Feat: 1. $branch_name -> "$branch_name"
+#       2.  -eq 0 -> == "0" 
+#
+# Date: 2020-03-17
+# Vers: 2.0.0.4
+# Feat: 1. add "is_zero_string" 
+#       2. add "g10_lib_test"
+#       3. revise gps, check its input
+#       4. revise code layout
+#
+# Date: 2020-03-30
+# Vers: 2.0.0.5
+# Feat: 1. revise gdf, add --staged option
+#       2. rename "gdr" to "grr"
+#       3. revise gls to use a writeable file
+#
+# Date: 2020-04-01
+# Vers: 2.0.0.6
+# Feat: 1. improve the branch name resolving process
+#       2. add a target branch name hint
+#
+
+function g10_lib_version() {
+    echo "#============================"
+    echo "# g10 library version 2.0.0.6"
+    echo "# Auther: Yongzhuo"
+    echo "# Date:   2020-04-01"
+    echo "# Mail:   9200531@qq.com"
+    echo "#============================"
+}
+
+script_name=$(basename $0)
+if [ "$script_name" == "g10_lib" ]; then
+    g10_lib_parser $@
+fi
+

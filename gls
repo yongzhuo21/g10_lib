@@ -1,0 +1,6 @@
+#!/bin/bash
+
+source ~/bin/g10_lib
+
+list_local_branches
+

@@ -1,0 +1,1 @@
+cd ../ && git stash && git apply ~/wtemp2/a.diff && cd - && gdf 

@@ -1,0 +1,30 @@
+#!/bin/bash
+
+op=$1
+
+case "$op" in
+    # apply a patch file
+    "-p") 
+    patch_name=$2
+    git apply --check $patch_name && git apply $patch_name
+    ;;
+    # upload a patch file to some server
+    "-u")
+    file_name=$2
+    server=$3
+    git diff --cached > $file_name
+    git diff >> $file_name
+    mcp s $server $file_name && rm $file_name
+    ;;
+    # download a patch file to some server
+    "-d")
+    file_name=$2
+    server=$3
+    mcp r $server $file_name 
+    ;;
+    *)
+    echo "no such operation"
+    exit
+    ;;
+esac
+
